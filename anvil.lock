@@ -5,7 +5,7 @@ root = "."
 source = "."
 name = "ui_kit"
 version = "0.1.0"
-fingerprint = "fnv1a64:920d780c009826b2"
+fingerprint = "fnv1a64:2e1ce86aa8f8a3e7"
 
 [packages.dependencies]
 draw = "../draw"

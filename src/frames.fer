@@ -1,0 +1,124 @@
+// Optional chrome for embedded windows. The host owns hit testing on the header.
+use draw.Color
+use ui.style.Style
+use ui.view.{View, Phase, Trigger, Policy}
+use pkg.{Kit, alpha, rgb}
+use pkg.icons.{Icon, icon}
+
+pub struct Tab {
+  pub title: String, pub symbol: Icon, pub min_width: Int, pub selected: Bool
+}
+impl Tab {
+  pub fn new(title: String, symbol: Icon, min_width: Int, selected: Bool) -> Tab {
+    return Tab { title: title, symbol: symbol, min_width: min_width, selected: selected }
+  }
+}
+
+pub struct Chrome {
+  pub title: String, pub x: Int, pub y: Int, pub width: Int, pub height: Int, pub header: Int,
+  pub floating: Bool, pub custom: Bool, pub folded: Bool, pub tabs: List[Tab], pub tab_width: Int,
+  pub tools: List[Icon], pub background: Option[Color],
+}
+
+fn at(x: Int, y: Int, w: Int, h: Int) -> Style {
+  return Style.new().absolute(x, y).width(w.max(0)).height(h.max(0))
+}
+fn mark[M](cx: mut View[M], key: String, x: Int, w: Int, h: Int, sym: Icon, color: Color) -> Unit {
+  cx.stack(key, at(x, 0, w, h).center())
+  icon(mut cx, "mark", sym, 16, color)
+  cx.end()
+}
+
+impl Chrome {
+  pub fn new(title: String, x: Int, y: Int, w: Int, h: Int) -> Chrome {
+    return Chrome {
+      title: title,
+      x: x,
+      y: y,
+      width: w,
+      height: h,
+      header: 38,
+      floating: true,
+      custom: false,
+      folded: false,
+      tabs: [],
+      tab_width: 0,
+      tools: [],
+      background: None
+    }
+  }
+  pub fn content(self) -> Style {
+    return at(1, self.header, self.width - 2, self.height - self.header - 1).clip()
+  }
+  pub fn has_body(self) -> Bool {
+    return !self.folded && self.height>self.header + 1 && self.width>2
+  }
+  /// Open a stack. A handled blank press blocks controls in lower windows.
+  /// Supply custom header children directly in this stack when custom is true.
+  pub fn open[M](self, cx: mut View[M], key: String, t: Kit, blank: M) -> Unit {
+    let w = self.width - 2
+    let h = self.header.min(self.height) - 1
+    var shell = at(self.x, self.y, self.width, self.height).radius(9).border(t.rule, 1)
+      .surface(self.background.unwrap_or(t.panel)).clip().mask()
+    if self.floating {
+      shell = shell.shadow(alpha(rgb(0x172753), 0.22f32), 16, 6)
+    }
+    cx.stack(key, shell)
+    cx.listen(Phase.Target, Trigger.Down, blank, Policy.handle())
+    cx.name(self.title)
+    if self.custom || h<1 || w<1 {
+      return
+    }
+    cx.stack("header", at(1, 1, w, h).surface(t.face).clip())
+    cx.stack("line", at(0, h - 1, w, 1).surface(t.rule))
+    cx.end()
+    var tabs = self.tabs
+    if tabs.is_empty() {
+      tabs.push(Tab.new(self.title, Icon.Grip, 0, true))
+    }
+    let avail = (self.width - self.tools.len() * 27 - 6).max(0)
+    let tw = if self.tab_width>0 {
+      self.tab_width
+    } else {
+      avail / tabs.len()
+    }
+    for i in 0..tabs.len() {
+      let tab = tabs[i]
+      let multi = tabs.len()>1
+      let ink = if tab.selected {
+        t.ink
+      } else {
+        t.dim
+      }
+      cx.stack("tab{i}", at(i * tw, 0, tw, h).clip())
+      cx.name(tab.title)
+      if tw<tab.min_width && multi {
+        mark(mut cx, "symbol", 0, tw, h, tab.symbol, ink)
+      } else {
+        mark(
+          mut cx,
+          "symbol",
+          5,
+          22,
+          h,
+          if multi {
+            tab.symbol
+          } else {
+            Icon.Grip
+          },
+          t.dim
+        )
+        cx.label(tab.title, at(29, 0, tw - 31, h).ink(ink).size(13))
+      }
+      if multi && tab.selected {
+        cx.stack("current", at(4, h - 2, tw - 8, 2).surface(t.accent))
+        cx.end()
+      }
+      cx.end()
+    }
+    for i in 0..self.tools.len() {
+      mark(mut cx, "tool{i}", avail + i * 27 - 1, 27, h, self.tools[i], t.dim)
+    }
+    cx.end()
+  }
+}

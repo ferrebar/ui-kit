@@ -76,3 +76,34 @@ anvil fmt --check
 anvil check --locked
 anvil test --locked
 ```
+
+## Floating window and tab chrome
+
+`ui_kit.frames.Chrome` draws a clipped, rounded frame, title, optional tabs
+and tool glyphs. Its coordinates are relative to a parent stack. The model
+chooses movement, resize and docking policies independently.
+
+```fer
+use ui_kit.frames.Chrome
+
+let r = w.fitted(board)
+var frame = Chrome.new(w.title, r.x, r.y, r.w, r.h)
+frame.header = w.header
+frame.folded = w.folded
+frame.custom = w.custom
+frame.open(mut cx, w.key, kit, Msg.Blank)
+if frame.has_body() {
+  cx.column("body", frame.content())
+  kit.label(mut cx, "Inventory")
+  cx.end()
+}
+cx.end()
+```
+
+Handle `Msg.Blank` as a no-op. The listener prevents clicks from falling
+through empty window space. Set `frame.custom` to draw your own header
+inside the open stack. For a tab strip, pass a list of `Tab.new(title,
+symbol, minimum_width, selected)`, a logical `tab_width` and tool icons.
+`Chrome` does not handle the pointer. Studio demonstrates how to bind
+[header gestures](../studio/src/model.fer) and
+[render the same geometry](../studio/src/chrome.fer) using ui_dock.

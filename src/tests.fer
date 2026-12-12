@@ -1,3 +1,4 @@
+use pkg.frames.{Chrome, Tab}
 use draw.{Color, Rect}
 use ui.scene.{Font, Scene, Span, Kind}
 use ui.style.Style
@@ -231,4 +232,48 @@ fn small_menu() -> Unit {
   expect.equal(ui.dispatch(Event.Wheel(70.0f32, 20.0f32, 32.0f32)).consumed, true)
   ui.layout(bounds(), 1.0f32, 10.0, Metrics {})
   expect.equal(click(mut ui, 70, 21), [Msg.Pick(2)])
+}
+
+#[test("chrome shares one header across tabs and blocks click-through on empty areas")]
+fn floating_frame() -> Unit {
+  var surface: Surface[Int] = Surface.new()
+  var cx = surface.view()
+  let t = Kit.light()
+  cx.stack("host", Style.new().fill())
+  cx.button("under", "", 1, Style.new().fill())
+  var frame = Chrome.new("Inspector", 12, 20, 230, 160)
+  frame.tabs = [Tab.new("First", Icon.Music, 80, true), Tab.new("Second", Icon.Code, 80, false)]
+  frame.tools = [Icon.Float]
+  frame.open(mut cx, "front", t, 0)
+  if frame.has_body() {
+    cx.column("body", frame.content())
+    cx.label("Hello", t.text())
+    cx.end()
+  }
+  cx.end()
+  cx.end()
+  surface.build(cx)
+  surface.layout(Rect.new(0.0f32, 0.0f32, 480.0f32, 330.0f32), 1.0f32, 0.0, Metrics {})
+  expect.equal(surface.diagnostics().is_empty(), true)
+  expect.equal(surface.hit(160.0f32, 120.0f32), "/host/front")
+  expect.equal(surface.hit(255.0f32, 120.0f32), "/host/under")
+  expect.equal(surface.inspect("/host/front/header/tab0/current").is_some(), true)
+  expect.equal(surface.inspect("/host/front/header/tab1/current").is_none(), true)
+  frame.folded = true
+  expect.equal(frame.has_body(), false)
+}
+
+#[test("custom floating chrome leaves the header slot to the caller")]
+fn custom_frame() -> Unit {
+  var surface: Surface[Int] = Surface.new()
+  var cx = surface.view()
+  var frame = Chrome.new("Game", 0, 0, 200, 100)
+  frame.custom = true
+  frame.open(mut cx, "game", Kit.night(), 0)
+  cx.button("mine", "Drag", 1, Style.new().height(38).width(200))
+  cx.end()
+  surface.build(cx)
+  surface.layout(Rect.new(0.0f32, 0.0f32, 200.0f32, 100.0f32), 1.0f32, 0.0, Metrics {})
+  expect.equal(surface.hit(40.0f32, 22.0f32), "/game/mine")
+  expect.equal(surface.inspect("/game/header").is_none(), true)
 }
