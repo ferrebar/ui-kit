@@ -277,3 +277,20 @@ fn custom_frame() -> Unit {
   expect.equal(surface.hit(40.0f32, 22.0f32), "/game/mine")
   expect.equal(surface.inspect("/game/header").is_none(), true)
 }
+
+#[test("a tooltip in a full-screen stack fits its single line and padding at 1x and 2x")]
+fn tooltip_size() -> Unit {
+  for dpi in [1.0f32, 2.0f32] {
+    var ui: Surface[Msg] = Surface.new()
+    var cx = ui.view()
+    cx.stack("desk", Style.new().fill())
+    Kit.light().tooltip(mut cx, "tip", "Код · ПКМ для меню", 50, 60)
+    cx.end()
+    ui.build(cx)
+    ui.layout(Rect.new(0.0f32, 0.0f32, 900.0f32 * dpi, 960.0f32 * dpi), dpi, 0.0, Metrics {})
+    let r = ui.inspect("/desk/tip").expect_some("tip").bounds
+    expect.equal(r.h, 24.0f32 * dpi)
+    expect.equal(r.w>80.0f32 * dpi && r.w<230.0f32 * dpi, true)
+    expect.equal(r.y, 60.0f32 * dpi)
+  }
+}

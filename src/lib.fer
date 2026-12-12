@@ -454,7 +454,10 @@ impl Kit {
     cx.end()
   }
   pub fn tooltip[M](self, cx: mut View[M], key: String, text: String, x: Int, y: Int) -> Unit {
-    cx.column(key, self.text().absolute(x, y).w(Length.Fit).surface(self.ink).padding(9, 6).radius(6))
+    cx.column(
+      key,
+      self.text().absolute(x, y).w(Length.Fit).h(Length.Fit).surface(self.ink).padding(9, 6).radius(6)
+    )
     cx.label(text, self.text().ink(self.panel).size(12))
     cx.end()
   }
