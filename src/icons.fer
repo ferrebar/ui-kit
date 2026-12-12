@@ -1,0 +1,845 @@
+// Original 24-unit paths. One antialiased coverage atlas shared by all themes.
+use std.image.{Rgba, RgbaBuilder, Pixel}
+use draw.{Color, Rect}
+use ui.style.{Resolved, Style}
+use ui.scene.Scene
+use ui.view.View
+
+const SIZE: Int = 48
+const COLS: Int = 8
+
+#[derive(Eq)]
+pub type Icon = | Layers | Moon | Sun | Play | Settings | Game | Parts | Properties | Code | Float | Grip | Undo | Arrange | Separate | Dock | Collapse | Expand | Restore | Close | Pin | ChevronUp | ChevronDown | Menu | Music | Sliders | Minimize | Maximize | Check | Back | Plus | Image | Type | Timer | CirclePlay | Volume | Muted | Heart | Liked | Previous | Next | Pause | Eye | EyeOff | Profile | Bell | Chat | Mountain | Flag | Save | Leave | Move | Window
+
+fn symbols() -> List[Icon] {
+  return [
+    Icon.Layers,
+    Icon.Moon,
+    Icon.Sun,
+    Icon.Play,
+    Icon.Settings,
+    Icon.Game,
+    Icon.Parts,
+    Icon.Properties,
+    Icon.Code,
+    Icon.Float,
+    Icon.Grip,
+    Icon.Undo,
+    Icon.Arrange,
+    Icon.Separate,
+    Icon.Dock,
+    Icon.Collapse,
+    Icon.Expand,
+    Icon.Restore,
+    Icon.Close,
+    Icon.Pin,
+    Icon.ChevronUp,
+    Icon.ChevronDown,
+    Icon.Menu,
+    Icon.Music,
+    Icon.Sliders,
+    Icon.Minimize,
+    Icon.Maximize,
+    Icon.Check,
+    Icon.Back,
+    Icon.Plus,
+    Icon.Image,
+    Icon.Type,
+    Icon.Timer,
+    Icon.CirclePlay,
+    Icon.Volume,
+    Icon.Muted,
+    Icon.Heart,
+    Icon.Liked,
+    Icon.Previous,
+    Icon.Next,
+    Icon.Pause,
+    Icon.Eye,
+    Icon.EyeOff,
+    Icon.Profile,
+    Icon.Bell,
+    Icon.Chat,
+    Icon.Mountain,
+    Icon.Flag,
+    Icon.Save,
+    Icon.Leave,
+    Icon.Move,
+    Icon.Window,
+  ]
+}
+
+struct Edge {
+  x: f64, y: f64, dx: f64, dy: f64, inv: f64, solid: Bool
+}
+struct Ring {
+  x: f64, y: f64, r: f64, solid: Bool
+}
+struct Path {
+  edges: List[Edge], rings: List[Ring]
+}
+
+impl Path {
+  fn line(mut self, coords: List[Int], solid: Bool) -> Unit {
+    let count = coords.len() / 2
+    let n = if solid {
+      count
+    } else {
+      count - 1
+    }
+    for i in 0..n {
+      let a = i * 2
+      let b = ((i + 1)%count) * 2
+      let x = coords[a].to_f64()
+      let y = coords[a + 1].to_f64()
+      let dx = coords[b].to_f64() - x
+      let dy = coords[b + 1].to_f64() - y
+      self.edges.push(Edge { x: x, y: y, dx: dx, dy: dy, inv: 1.0 / (dx * dx + dy * dy).max(1.0), solid: solid })
+    }
+  }
+  fn ring(mut self, x: Int, y: Int, r: Int, solid: Bool) -> Unit {
+    self.rings.push(Ring { x: x.to_f64(), y: y.to_f64(), r: r.to_f64(), solid: solid })
+  }
+  fn coverage(self, x: f64, y: f64) -> u8 {
+    var inside = false
+    var nearest = 100.0
+    for edge in self.edges {
+      let u = x - edge.x
+      let v = y - edge.y
+      let t = ((u * edge.dx + v * edge.dy) * edge.inv).clamp(0.0, 1.0)
+      let dx = u - t * edge.dx
+      let dy = v - t * edge.dy
+      nearest = nearest.min(dx * dx + dy * dy)
+      if edge.solid && ((v<0.0)!=(v<edge.dy)) && u<edge.dx * v / edge.dy {
+        inside = !inside
+      }
+    }
+    if inside {
+      return 255u8
+    }
+    var d = nearest.sqrt() - 1.0
+    for ring in self.rings {
+      let dx = x - ring.x
+      let dy = y - ring.y
+      let radial = (dx * dx + dy * dy).sqrt() - ring.r
+      d = d.min(if ring.solid {
+        radial
+      } else {
+        radial.abs() - 1.0
+      })
+    }
+    return ((0.5 - d * 1.4).clamp(0.0, 1.0) * 255.0).round().try_to_int().unwrap_or(0).try_to_u8().unwrap_or(0u8)
+  }
+}
+fn outline(symbol: Icon) -> Path {
+  var path = Path { edges: [], rings: [] }
+  match symbol {
+    Layers => {
+      path.line([2, 7, 12, 2, 22, 7, 12, 12, 2, 7], false)
+      path.line([2, 12, 12, 17, 22, 12], false)
+      path.line([2, 17, 12, 22, 22, 17], false)
+    }
+    Moon => {
+      path.line(
+        [
+          20,
+          14,
+          18,
+          18,
+          15,
+          20,
+          11,
+          21,
+          7,
+          20,
+          4,
+          17,
+          3,
+          13,
+          4,
+          9,
+          6,
+          6,
+          10,
+          4,
+          13,
+          4,
+          11,
+          7,
+          11,
+          10,
+          12,
+          13,
+          15,
+          15,
+          18,
+          15,
+          20,
+          14,
+        ],
+        false
+      )
+    }
+    Sun => {
+      path.ring(12, 12, 4, false)
+      path.line([12, 2, 12, 4], false)
+      path.line([12, 20, 12, 22], false)
+      path.line([2, 12, 4, 12], false)
+      path.line([20, 12, 22, 12], false)
+      path.line([5, 5, 6, 6], false)
+      path.line([18, 18, 19, 19], false)
+      path.line([5, 19, 6, 18], false)
+      path.line([18, 6, 19, 5], false)
+    }
+    Play => {
+      path.line([7, 4, 20, 12, 7, 20], true)
+    }
+    Settings => {
+      path.ring(12, 12, 3, false)
+      path.line(
+        [
+          10,
+          2,
+          14,
+          2,
+          15,
+          5,
+          17,
+          6,
+          20,
+          5,
+          22,
+          9,
+          20,
+          11,
+          20,
+          13,
+          22,
+          15,
+          20,
+          19,
+          17,
+          18,
+          15,
+          19,
+          14,
+          22,
+          10,
+          22,
+          9,
+          19,
+          7,
+          18,
+          4,
+          19,
+          2,
+          15,
+          4,
+          13,
+          4,
+          11,
+          2,
+          9,
+          4,
+          5,
+          7,
+          6,
+          9,
+          5,
+          10,
+          2,
+        ],
+        false
+      )
+    }
+    Game => {
+      path.line(
+        [
+          3,
+          10,
+          4,
+          7,
+          6,
+          6,
+          18,
+          6,
+          20,
+          7,
+          21,
+          10,
+          22,
+          18,
+          20,
+          19,
+          16,
+          15,
+          8,
+          15,
+          4,
+          19,
+          2,
+          18,
+          3,
+          10,
+        ],
+        false
+      )
+      path.line([6, 10, 10, 10], false)
+      path.line([8, 8, 8, 12], false)
+      path.line([16, 11, 16, 11], false)
+      path.line([18, 9, 18, 9], false)
+    }
+    Parts => {
+      path.line([3, 5, 4, 4, 20, 4, 21, 5, 21, 19, 20, 20, 4, 20, 3, 19, 3, 5], false)
+      path.line([3, 9, 21, 9], false)
+      path.line([9, 9, 9, 20], false)
+    }
+    Properties => {
+      path.line([3, 6, 6, 6], false)
+      path.line([10, 6, 21, 6], false)
+      path.ring(8, 6, 2, false)
+      path.line([3, 12, 14, 12], false)
+      path.line([18, 12, 21, 12], false)
+      path.ring(16, 12, 2, false)
+      path.line([3, 18, 7, 18], false)
+      path.line([11, 18, 21, 18], false)
+      path.ring(9, 18, 2, false)
+    }
+    Code => {
+      path.line([7, 7, 2, 12, 7, 17], false)
+      path.line([17, 7, 22, 12, 17, 17], false)
+      path.line([14, 4, 10, 20], false)
+    }
+    Float => {
+      path.line([21, 9, 21, 5, 20, 4, 4, 4, 3, 5, 3, 19, 4, 20, 8, 20], false)
+      path.line([12, 13, 21, 13, 21, 20, 12, 20, 12, 13], false)
+      path.line([7, 8, 11, 12], false)
+    }
+    Grip => {
+      path.ring(9, 5, 1, true)
+      path.ring(15, 5, 1, true)
+      path.ring(9, 12, 1, true)
+      path.ring(15, 12, 1, true)
+      path.ring(9, 19, 1, true)
+      path.ring(15, 19, 1, true)
+    }
+    Undo => {
+      path.line([9, 4, 4, 9, 9, 14], false)
+      path.line([4, 9, 15, 9, 18, 10, 20, 13, 20, 16, 18, 19, 15, 20, 11, 20], false)
+    }
+    Arrange => {
+      path.line([3, 5, 4, 4, 20, 4, 21, 5, 21, 19, 20, 20, 4, 20, 3, 19, 3, 5], false)
+      path.line([9, 4, 9, 20], false)
+      path.line([15, 4, 15, 20], false)
+    }
+    Separate => {
+      path.line([2, 4, 14, 4, 14, 7, 8, 7, 8, 15, 2, 15, 2, 4], false)
+      path.line([11, 10, 22, 10, 22, 20, 11, 20, 11, 10], false)
+    }
+    Dock => {
+      path.line([3, 5, 4, 4, 20, 4, 21, 5, 21, 19, 20, 20, 4, 20, 3, 19, 3, 5], false)
+      path.line([15, 4, 15, 20], false)
+      path.line([7, 9, 10, 12, 7, 15], false)
+    }
+    Collapse => {
+      path.line([6, 15, 12, 9, 18, 15], false)
+    }
+    Expand => {
+      path.line([9, 4, 4, 4, 4, 9], false)
+      path.line([15, 4, 20, 4, 20, 9], false)
+      path.line([4, 15, 4, 20, 9, 20], false)
+      path.line([20, 15, 20, 20, 15, 20], false)
+    }
+    Restore => {
+      path.line([14, 4, 14, 10, 20, 10], false)
+      path.line([4, 14, 10, 14, 10, 20], false)
+      path.line([14, 10, 21, 3], false)
+      path.line([10, 14, 3, 21], false)
+    }
+    Close => {
+      path.line([5, 5, 19, 19], false)
+      path.line([5, 19, 19, 5], false)
+    }
+    Pin => {
+      path.line([8, 3, 16, 3, 15, 6, 15, 11, 18, 14, 6, 14, 9, 11, 9, 6, 8, 3], false)
+      path.line([12, 14, 12, 21], false)
+    }
+    ChevronUp => {
+      path.line([6, 15, 12, 9, 18, 15], false)
+    }
+    ChevronDown => {
+      path.line([6, 9, 12, 15, 18, 9], false)
+    }
+    Menu => {
+      path.line([4, 6, 20, 6], false)
+      path.line([4, 12, 20, 12], false)
+      path.line([4, 18, 20, 18], false)
+    }
+    Music => {
+      path.line([3, 10, 3, 14], false)
+      path.line([7, 6, 7, 18], false)
+      path.line([11, 3, 11, 21], false)
+      path.line([15, 8, 15, 16], false)
+      path.line([19, 5, 19, 19], false)
+      path.line([22, 11, 22, 13], false)
+    }
+    Sliders => {
+      path.line([3, 6, 6, 6], false)
+      path.line([10, 6, 21, 6], false)
+      path.ring(8, 6, 2, false)
+      path.line([3, 12, 14, 12], false)
+      path.line([18, 12, 21, 12], false)
+      path.ring(16, 12, 2, false)
+      path.line([3, 18, 7, 18], false)
+      path.line([11, 18, 21, 18], false)
+      path.ring(9, 18, 2, false)
+    }
+    Minimize => {
+      path.line([5, 12, 19, 12], false)
+    }
+    Maximize => {
+      path.line([5, 4, 19, 4, 20, 5, 20, 19, 19, 20, 5, 20, 4, 19, 4, 5, 5, 4], false)
+    }
+    Check => {
+      path.line([4, 12, 10, 18, 21, 6], false)
+    }
+    Back => {
+      path.line([10, 5, 3, 12, 10, 19], false)
+      path.line([4, 12, 21, 12], false)
+    }
+    Plus => {
+      path.line([4, 12, 20, 12], false)
+      path.line([12, 4, 12, 20], false)
+    }
+    Image => {
+      path.line([3, 5, 4, 4, 20, 4, 21, 5, 21, 19, 20, 20, 4, 20, 3, 19, 3, 5], false)
+      path.ring(8, 9, 2, false)
+      path.line([4, 18, 9, 13, 12, 16, 17, 11, 21, 15], false)
+    }
+    Type => {
+      path.line([5, 8, 5, 5, 19, 5, 19, 8], false)
+      path.line([12, 5, 12, 19], false)
+      path.line([8, 19, 16, 19], false)
+    }
+    Timer => {
+      path.ring(12, 14, 8, false)
+      path.line([10, 2, 14, 2], false)
+      path.line([18, 8, 20, 6], false)
+      path.line([12, 14, 12, 9], false)
+    }
+    CirclePlay => {
+      path.ring(12, 12, 9, false)
+      path.line([10, 8, 16, 12, 10, 16], true)
+    }
+    Volume => {
+      path.line([3, 9, 7, 9, 12, 5, 12, 19, 7, 15, 3, 15, 3, 9], false)
+      path.line([16, 9, 17, 11, 17, 13, 16, 15], false)
+      path.line([19, 6, 21, 9, 21, 15, 19, 18], false)
+    }
+    Muted => {
+      path.line([3, 9, 7, 9, 12, 5, 12, 19, 7, 15, 3, 15, 3, 9], false)
+      path.line([16, 10, 21, 15], false)
+      path.line([16, 15, 21, 10], false)
+    }
+    Heart => {
+      path.line(
+        [
+          12,
+          21,
+          4,
+          13,
+          3,
+          10,
+          3,
+          7,
+          5,
+          5,
+          8,
+          4,
+          10,
+          5,
+          12,
+          7,
+          14,
+          5,
+          16,
+          4,
+          19,
+          5,
+          21,
+          7,
+          21,
+          10,
+          20,
+          13,
+          12,
+          21,
+        ],
+        false
+      )
+    }
+    Liked => {
+      path.line(
+        [
+          12,
+          21,
+          4,
+          13,
+          3,
+          10,
+          3,
+          7,
+          5,
+          5,
+          8,
+          4,
+          10,
+          5,
+          12,
+          7,
+          14,
+          5,
+          16,
+          4,
+          19,
+          5,
+          21,
+          7,
+          21,
+          10,
+          20,
+          13,
+        ],
+        true
+      )
+    }
+    Previous => {
+      path.line([18, 5, 7, 12, 18, 19], true)
+      path.line([5, 5, 6, 5, 6, 19, 5, 19], true)
+    }
+    Next => {
+      path.line([6, 5, 17, 12, 6, 19], true)
+      path.line([18, 5, 19, 5, 19, 19, 18, 19], true)
+    }
+    Pause => {
+      path.line([6, 5, 9, 5, 9, 19, 6, 19], true)
+      path.line([15, 5, 18, 5, 18, 19, 15, 19], true)
+    }
+    Eye => {
+      path.line(
+        [
+          2,
+          12,
+          5,
+          8,
+          8,
+          6,
+          12,
+          5,
+          16,
+          6,
+          19,
+          8,
+          22,
+          12,
+          19,
+          16,
+          16,
+          18,
+          12,
+          19,
+          8,
+          18,
+          5,
+          16,
+          2,
+          12,
+        ],
+        false
+      )
+      path.ring(12, 12, 3, false)
+    }
+    EyeOff => {
+      path.line([3, 3, 21, 21], false)
+      path.line([10, 5, 14, 5, 18, 7, 22, 12, 20, 15], false)
+      path.line([5, 8, 2, 12, 6, 17, 10, 19, 14, 19, 16, 18], false)
+      path.line([9, 10, 9, 13, 11, 15, 14, 15], false)
+    }
+    Profile => {
+      path.line([3, 7, 21, 7, 21, 17, 3, 17, 3, 7], false)
+      path.line([9, 3, 12, 5, 15, 3], false)
+      path.line([12, 5, 12, 19], false)
+      path.line([9, 21, 12, 19, 15, 21], false)
+    }
+    Bell => {
+      path.line([4, 17, 6, 13, 6, 9, 8, 5, 12, 4, 16, 5, 18, 9, 18, 13, 20, 17, 4, 17], false)
+      path.line([10, 20, 12, 21, 14, 20], false)
+    }
+    Chat => {
+      path.line([3, 6, 5, 4, 19, 4, 21, 6, 21, 16, 19, 18, 9, 18, 4, 21, 4, 18, 3, 17, 3, 6], false)
+      path.line([7, 9, 17, 9], false)
+      path.line([7, 13, 14, 13], false)
+    }
+    Mountain => {
+      path.line([2, 20, 9, 5, 15, 15, 18, 9, 22, 20, 2, 20], false)
+      path.line([6, 12, 9, 14, 12, 10], false)
+    }
+    Flag => {
+      path.line([5, 21, 5, 4, 10, 3, 15, 5, 20, 4, 20, 14, 15, 15, 10, 13, 5, 14], false)
+    }
+    Save => {
+      path.line([4, 4, 16, 4, 20, 8, 20, 20, 4, 20, 4, 4], false)
+      path.line([8, 4, 8, 10, 15, 10, 15, 4], false)
+      path.line([8, 20, 8, 14, 16, 14, 16, 20], false)
+    }
+    Leave => {
+      path.line([10, 4, 4, 4, 4, 20, 10, 20], false)
+      path.line([10, 12, 22, 12], false)
+      path.line([16, 6, 22, 12, 16, 18], false)
+    }
+    Move => {
+      path.line([12, 2, 12, 22], false)
+      path.line([2, 12, 22, 12], false)
+      path.line([8, 6, 12, 2, 16, 6], false)
+      path.line([8, 18, 12, 22, 16, 18], false)
+      path.line([6, 8, 2, 12, 6, 16], false)
+      path.line([18, 8, 22, 12, 18, 16], false)
+    }
+    Window => {
+      path.line([3, 4, 21, 4, 21, 20, 3, 20, 3, 4], false)
+      path.line([3, 9, 21, 9], false)
+      path.line([7, 6, 7, 6], false)
+    }
+  }
+  return path
+}
+
+pub fn atlas() -> Rgba {
+  let all = symbols()
+  var result = RgbaBuilder.new(SIZE * COLS, SIZE * ((all.len() + COLS - 1) / COLS), Pixel.rgba(255u8, 255u8, 255u8, 0u8))
+  for index in 0..all.len() {
+    let path = outline(all[index])
+    let x0 = index%COLS * SIZE
+    let y0 = index / COLS * SIZE
+    for y in 0..SIZE {
+      for x in 0..SIZE {
+        let a = path.coverage((x.to_f64() + 0.5) * 0.5, (y.to_f64() + 0.5) * 0.5)
+        result.set(x0 + x, y0 + y, Pixel.rgba(255u8, 255u8, 255u8, a))
+      }
+    }
+  }
+  return result.build()
+}
+
+pub fn paint(scene: mut Scene, rect: Rect, symbol: Icon, color: Color) -> Unit {
+  let all = symbols()
+  let columns = COLS.to_f64()
+  let rows = ((all.len() + COLS - 1) / COLS).to_f64()
+  for i in 0..all.len() {
+    if all[i]==symbol {
+      let uv = Rect.new(
+        ((i%COLS).to_f64() / columns).to_f32(),
+        ((i / COLS).to_f64() / rows).to_f32(),
+        (1.0 / columns).to_f32(),
+        (1.0 / rows).to_f32()
+      )
+      scene.glyph(4, rect, uv, color)
+      return
+    }
+  }
+}
+
+// Canvas paints are plain function pointers and cannot capture a symbol.
+pub fn icon[M](cx: mut View[M], key: String, symbol: Icon, size: Int, color: Color) -> Unit {
+  let callback: fn(mut Scene, Rect, Resolved) -> Unit = match symbol {
+    Layers => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Layers, s.ink)
+    }
+    Moon => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Moon, s.ink)
+    }
+    Sun => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Sun, s.ink)
+    }
+    Play => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Play, s.ink)
+    }
+    Settings => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Settings, s.ink)
+    }
+    Game => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Game, s.ink)
+    }
+    Parts => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Parts, s.ink)
+    }
+    Properties => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Properties, s.ink)
+    }
+    Code => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Code, s.ink)
+    }
+    Float => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Float, s.ink)
+    }
+    Grip => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Grip, s.ink)
+    }
+    Undo => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Undo, s.ink)
+    }
+    Arrange => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Arrange, s.ink)
+    }
+    Separate => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Separate, s.ink)
+    }
+    Dock => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Dock, s.ink)
+    }
+    Collapse => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Collapse, s.ink)
+    }
+    Expand => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Expand, s.ink)
+    }
+    Restore => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Restore, s.ink)
+    }
+    Close => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Close, s.ink)
+    }
+    Pin => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Pin, s.ink)
+    }
+    ChevronUp => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.ChevronUp, s.ink)
+    }
+    ChevronDown => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.ChevronDown, s.ink)
+    }
+    Menu => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Menu, s.ink)
+    }
+    Music => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Music, s.ink)
+    }
+    Sliders => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Sliders, s.ink)
+    }
+    Minimize => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Minimize, s.ink)
+    }
+    Maximize => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Maximize, s.ink)
+    }
+    Check => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Check, s.ink)
+    }
+    Back => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Back, s.ink)
+    }
+    Plus => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Plus, s.ink)
+    }
+    Image => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Image, s.ink)
+    }
+    Type => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Type, s.ink)
+    }
+    Timer => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Timer, s.ink)
+    }
+    CirclePlay => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.CirclePlay, s.ink)
+    }
+    Volume => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Volume, s.ink)
+    }
+    Muted => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Muted, s.ink)
+    }
+    Heart => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Heart, s.ink)
+    }
+    Liked => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Liked, s.ink)
+    }
+    Previous => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Previous, s.ink)
+    }
+    Next => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Next, s.ink)
+    }
+    Pause => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Pause, s.ink)
+    }
+    Eye => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Eye, s.ink)
+    }
+    EyeOff => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.EyeOff, s.ink)
+    }
+    Profile => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Profile, s.ink)
+    }
+    Bell => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Bell, s.ink)
+    }
+    Chat => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Chat, s.ink)
+    }
+    Mountain => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Mountain, s.ink)
+    }
+    Flag => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Flag, s.ink)
+    }
+    Save => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Save, s.ink)
+    }
+    Leave => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Leave, s.ink)
+    }
+    Move => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Move, s.ink)
+    }
+    Window => fn(scene: mut Scene, r: Rect, s: Resolved) -> Unit {
+      paint(mut scene, r, Icon.Window, s.ink)
+    }
+  }
+  cx.canvas(key, callback, Style.new().width(size).height(size).ink(color))
+}
+
+#[test("every icon has ink, a transparent gutter, a distinct atlas cell and a matching canvas")]
+fn cells() -> Unit {
+  let sheet = atlas()
+  let all = symbols()
+  let tint = Color.rgba(0.2f32, 0.4f32, 0.8f32, 1.0f32)
+  var view: View[Int] = View.new()
+  var scene = Scene.new(300, 300)
+  for i in 0..all.len() {
+    let left = i%COLS * SIZE
+    let top = i / COLS * SIZE
+    var ink = 0
+    for y in 0..SIZE {
+      for x in 0..SIZE {
+        let a = sheet.get(left + x, top + y).expect_some("inside atlas").a
+        if a>0u8 {
+          ink += 1
+        }
+        if x==0 || y==0 || x==SIZE - 1 || y==SIZE - 1 {
+          expect.equal(a, 0u8)
+        }
+      }
+    }
+    expect.equal(ink>30, true)
+    paint(mut scene, Rect.new(0.0f32, 0.0f32, 24.0f32, 24.0f32), all[i], tint)
+    icon(mut view, "{i}", all[i], 16, tint)
+    expect.equal(scene.items[i].texture, 4)
+    expect.equal(scene.items[i].color, tint)
+    for k in 0..i {
+      expect.equal(scene.items[i].uv!=scene.items[k].uv, true)
+    }
+  }
+}

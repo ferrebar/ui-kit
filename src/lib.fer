@@ -1,0 +1,550 @@
+// Controls carry typed messages. Models and services stay in the application.
+use draw.Color
+use ui.motion.{Motion, Property}
+use ui.style.{Style, Align, Length}
+use ui.view.{View, Phase, Trigger, Policy}
+
+fn linear(n: Int) -> f32 {
+  let c = n.to_f64() / 255.0
+  return if c<=0.04045 {
+    (c / 12.92).to_f32()
+  } else {
+    ((c + 0.055) / 1.055).pow(2.4).to_f32()
+  }
+}
+
+/// Convert an sRGB 0xRRGGBB literal into a linear, opaque UI color.
+pub fn rgb(hex: Int) -> Color {
+  return Color.rgba(linear((hex / 65536)%256), linear((hex / 256)%256), linear(hex%256), 1.0f32)
+}
+
+pub fn alpha(color: Color, value: f32) -> Color {
+  var result = color
+  result.a = value.clamp(0.0f32, 1.0f32)
+  return result
+}
+
+pub struct Kit {
+  pub dark: Bool,
+  pub accent: Color,
+  pub panel: Color,
+  pub face: Color,
+  pub ink: Color,
+  pub dim: Color,
+  pub rule: Color,
+  pub soft: Color,
+  pub board: Color,
+  pub point: Color,
+  pub motion: Bool,
+  pub radius: Int,
+  pub size: Int,
+}
+
+impl Kit {
+  pub fn new(dark: Bool, accent: Color) -> Kit {
+    return Kit {
+      dark: dark,
+      accent: accent,
+      panel: rgb(if dark {
+        0x292a34
+      } else {
+        0xffffff
+      }),
+      face: rgb(if dark {
+        0x20212a
+      } else {
+        0xfdfdff
+      }),
+      ink: rgb(if dark {
+        0xf5f4fa
+      } else {
+        0x212334
+      }),
+      dim: rgb(if dark {
+        0xadafc2
+      } else {
+        0x666879
+      }),
+      rule: rgb(if dark {
+        0x3c3e4c
+      } else {
+        0xdedfe8
+      }),
+      soft: rgb(if dark {
+        0x353746
+      } else {
+        0xf2f3f8
+      }),
+      board: rgb(if dark {
+        0x171820
+      } else {
+        0xeceef5
+      }),
+      point: rgb(if dark {
+        0x343442
+      } else {
+        0xcdd0dd
+      }),
+      motion: true,
+      radius: 8,
+      size: 13
+    }
+  }
+  pub fn light() -> Kit {
+    return Kit.new(false, rgb(0x3477db))
+  }
+  pub fn night() -> Kit {
+    return Kit.new(true, rgb(0x3477db))
+  }
+  pub fn text(self) -> Style {
+    return Style.new().size(self.size).ink(self.ink).accent(self.accent)
+  }
+  pub fn label[M](self, cx: mut View[M], text: String) -> Unit {
+    cx.label(text, self.text())
+  }
+}
+
+/// A stable item key keeps focus across changes to order or display text.
+pub struct Item[M] {
+  pub key: String,
+  pub title: String,
+  pub message: M,
+  pub disabled: Bool,
+}
+
+impl[M] Item[M] {
+  pub fn new(key: String, title: String, message: M) -> Item[M] {
+    return Item { key: key, title: title, message: message, disabled: false }
+  }
+  pub fn inactive(self) -> Item[M] {
+    var item = self
+    item.disabled = true
+    return item
+  }
+}
+
+/// Flat preorder. A collapsed row skips following rows of greater depth.
+pub struct Branch[M] {
+  pub item: Item[M],
+  pub depth: Int,
+  pub expanded: Bool,
+}
+
+fn fill() -> Length {
+  return Length.Grow(1.0f32)
+}
+fn unit(value: f32) -> f32 {
+  return if value.is_finite() {
+    value.clamp(0.0f32, 1.0f32)
+  } else {
+    0.0f32
+  }
+}
+fn pixels(value: f32) -> Int {
+  return f64.from(value).round().try_to_int().unwrap_or(0)
+}
+
+impl Kit {
+  /// A transparent interactive region that responds to hover and press.
+  pub fn quiet(self) -> Style {
+    let base = self.text().pad(0).radius(self.radius).surface(alpha(self.ink, 0.0f32))
+      .hover(Style.new().surface(self.soft)).pressed(Style.new().surface(alpha(self.accent, 0.17f32)))
+    return self.animate(base)
+  }
+  pub fn animate(self, s: Style) -> Style {
+    if !self.motion {
+      return s
+    }
+    return s.transition(Property.Background, Motion.out(110)).transition(Property.Scale, Motion.out(130))
+      .transition(Property.TranslateY, Motion.out(140)).transition(Property.Radius, Motion.out(170))
+  }
+  pub fn action(self, primary: Bool) -> Style {
+    let bg = if primary {
+      self.accent
+    } else {
+      self.soft
+    }
+    let fg = if primary {
+      rgb(0xffffff)
+    } else {
+      self.ink
+    }
+    let s = self.text().height(36).radius(self.radius).padding(8, 0).surface(bg).ink(fg)
+      .hover(Style.new().lift(2)).pressed(Style.new().translate(0, 1))
+      .on_disabled(Style.new().ink(self.dim).surface(self.soft))
+    return self.animate(s)
+  }
+  pub fn button[M](self, cx: mut View[M], key: String, title: String, message: M) -> Unit {
+    cx.button(key, title, message, self.action(false))
+  }
+  pub fn primary[M](self, cx: mut View[M], key: String, title: String, message: M) -> Unit {
+    cx.button(key, title, message, self.action(true))
+  }
+  pub fn input_style(self) -> Style {
+    return self.text().height(34).padding(10, 0).surface(self.soft).border(self.rule, 1)
+      .radius(7).focus_visible(Style.new().border(self.accent, 1))
+  }
+  pub fn input[M](
+    self,
+    cx: mut View[M],
+    key: String,
+    name: String,
+    text: String,
+    limit: Int,
+    change: fn(String) -> M
+  ) -> Unit {
+    cx.field(key, text, limit, change, self.input_style())
+    cx.name(name)
+  }
+  pub fn slider_style(self) -> Style {
+    return self.text().height(20).ink(self.dim).accent(self.accent).padding(7, 0)
+  }
+  pub fn slider[M](self, cx: mut View[M], key: String, name: String, value: f32, change: fn(f32) -> M) -> Unit {
+    cx.slider(key, unit(value), change, self.slider_style())
+    cx.name(name)
+  }
+
+  /// A full-width accessible button under a decorative label and animated thumb.
+  pub fn toggle[M](self, cx: mut View[M], key: String, title: String, checked: Bool, message: M) -> Unit {
+    cx.stack(key, self.text().height(26))
+    cx.button("toggle", "", message, self.quiet().fill().selected(checked).border(self.rule, 0))
+    cx.name(title)
+    cx.row("caption", Style.new().fill().align(Align.Center).gap(6))
+    cx.label(title, self.text().w(fill()))
+    let color = if checked {
+      self.accent
+    } else {
+      self.point
+    }
+    cx.stack("rail", self.animate(Style.new().width(32).height(19).surface(color).radius(10)))
+    var knob = Style.new().width(13).height(13).surface(rgb(0xffffff)).radius(7).absolute(3, 3)
+      .translate(if checked {
+        13
+      } else {
+        0
+      }, 0).shadow(alpha(rgb(0x15182b), 0.18f32), 2, 1)
+    if self.motion {
+      knob = knob.transition(Property.TranslateX, Motion.out(170))
+    }
+    cx.stack("thumb", knob)
+    cx.end()
+    cx.end()
+    cx.end()
+    cx.end()
+  }
+  pub fn checkbox[M](self, cx: mut View[M], key: String, title: String, checked: Bool, message: M) -> Unit {
+    cx.stack(key, self.text().height(28))
+    cx.button("check", "", message, self.quiet().fill().selected(checked).border(self.rule, 0))
+    cx.name(title)
+    cx.row("caption", Style.new().fill().align(Align.Center).gap(8))
+    let color = if checked {
+      self.accent
+    } else {
+      self.rule
+    }
+    let bg = if checked {
+      color
+    } else {
+      self.panel
+    }
+    cx.stack(
+      "checkmark",
+      self.animate(Style.new().width(18).height(18).surface(bg).border(color, 1).radius(5).center())
+    )
+    if checked {
+      cx.label("✓", self.text().size(14).ink(rgb(0xffffff)))
+    }
+    cx.end()
+    cx.label(title, self.text().w(fill()))
+    cx.end()
+    cx.end()
+  }
+
+  pub fn tabs[M](self, cx: mut View[M], key: String, items: List[Item[M]], active: String) -> Unit {
+    cx.row(key, self.text().height(34).pad(3).gap(2).surface(self.soft).radius(8))
+    for item in items {
+      let current = item.key==active
+      var s = self.quiet().grow(1).selected(current).border(self.rule, 0).radius(6).ink(self.dim).disabled(item.disabled)
+      if current {
+        s = s.surface(self.panel).ink(self.ink).shadow(alpha(rgb(0x11172d), 0.1f32), 2, 1)
+      }
+      cx.button(item.key, item.title, item.message, s)
+    }
+    cx.end()
+  }
+
+  fn entry[M](self, cx: mut View[M], item: Item[M], active: String, depth: Int, prefix: String) -> Unit {
+    let current = item.key==active
+    cx.stack(item.key, self.text().height(31))
+    var s = self.quiet().fill().selected(current).border(self.rule, 0).disabled(item.disabled)
+    if current {
+      s = s.surface(alpha(self.accent, 0.14f32))
+    }
+    cx.button("row", "", item.message, s)
+    cx.name(item.title)
+    let color = if item.disabled {
+      self.dim
+    } else if current {
+      self.accent
+    } else {
+      self.ink
+    }
+    cx.label(prefix + item.title, self.text().fill().ink(color).padding(9 + depth.max(0) * 14, 0))
+    cx.end()
+  }
+  pub fn sidebar[M](self, cx: mut View[M], key: String, items: List[Item[M]], active: String) -> Unit {
+    cx.column(key, self.text().gap(2))
+    for item in items {
+      self.entry(mut cx, item, active, 0, "")
+    }
+    cx.end()
+  }
+  pub fn tree[M](self, cx: mut View[M], key: String, rows: List[Branch[M]], active: String) -> Unit {
+    cx.column(key, self.text().gap(1))
+    var cut = -1
+    for i in 0..rows.len() {
+      let branch = rows[i]
+      if cut>=0 && branch.depth>cut {
+        continue
+      }
+      cut = -1
+      let parent = i + 1<rows.len() && rows[i + 1].depth>branch.depth
+      let prefix = if !parent {
+        "    "
+      } else if branch.expanded {
+        "⌄  "
+      } else {
+        "›  "
+      }
+      self.entry(mut cx, branch.item, active, branch.depth, prefix)
+      if !branch.expanded {
+        cut = branch.depth
+      }
+    }
+    cx.end()
+  }
+
+  /// Menus are controlled by the model. Position is in viewport logical units.
+  pub fn menu[M](
+    self,
+    cx: mut View[M],
+    key: String,
+    items: List[Item[M]],
+    active: String,
+    x: Int,
+    y: Int,
+    width: Int,
+    close: M
+  ) -> Unit {
+    self.choices(mut cx, key, items, active, x, y, width, items.len() * 33 + 10, close)
+  }
+  fn choices[M](
+    self,
+    cx: mut View[M],
+    key: String,
+    items: List[Item[M]],
+    active: String,
+    x: Int,
+    y: Int,
+    width: Int,
+    max_height: Int,
+    close: M
+  ) -> Unit {
+    self.popup(mut cx, key, close, alpha(self.ink, 0.0f32))
+    cx.scroll(
+      "menu",
+      self.text().absolute(x, y).width(width).max_height(max_height).pad(5).radius(self.radius).surface(self.panel)
+        .border(self.rule, 1).shadow(alpha(rgb(0x11152d), 0.18f32), 10, 5)
+    )
+    self.sidebar(mut cx, "choices", items, active)
+    cx.end()
+    cx.end()
+  }
+  pub fn context_menu[M](
+    self,
+    cx: mut View[M],
+    key: String,
+    items: List[Item[M]],
+    x: Int,
+    y: Int,
+    screen_w: Int,
+    screen_h: Int,
+    close: M
+  ) -> Unit {
+    let width = 196.min(screen_w.max(1))
+    let height = items.len() * 33 + 10
+    self.choices(
+      mut cx,
+      key,
+      items,
+      "",
+      x.clamp(0, (screen_w - width).max(0)),
+      y.clamp(0, (screen_h - height).max(0)),
+      width,
+      screen_h.max(1),
+      close
+    )
+  }
+  fn popup[M](self, cx: mut View[M], key: String, close: M, background: Color) -> Unit {
+    cx.modal(key, Style.new().fill().center().surface(background))
+    cx.listen(Phase.Target, Trigger.Down, close, Policy.handle())
+    cx.listen(Phase.Target, Trigger.Escape, close, Policy.handle())
+    cx.listen(Phase.Bubble, Trigger.Escape, close, Policy.handle())
+  }
+  pub fn select[M](
+    self,
+    cx: mut View[M],
+    key: String,
+    items: List[Item[M]],
+    active: String,
+    open: Bool,
+    flip: M,
+    x: Int,
+    y: Int,
+    width: Int
+  ) -> Unit {
+    var title = "—"
+    for item in items {
+      if item.key==active {
+        title = item.title
+      }
+    }
+    cx.button(key, "{title}   ▾", flip, self.action(false).width(width))
+    if open {
+      self.menu(mut cx, "{key}-list", items, active, x, y, width, flip)
+    }
+  }
+  /// The caller supplies the current filter and applies the typed edit message.
+  pub fn combo[M](self, cx: mut View[M], key: String, items: List[Item[M]], query: String, edit: fn(String) -> M) -> Unit {
+    cx.column(key, self.text().gap(4))
+    self.input(mut cx, "query", "Filter", query, 128, edit)
+    var matches: List[Item[M]] = []
+    for item in items {
+      if item.title.to_lower().contains(query.to_lower()) {
+        matches.push(item)
+      }
+    }
+    self.sidebar(mut cx, "choices", matches, "")
+    cx.end()
+  }
+  pub fn dialog[M](
+    self,
+    cx: mut View[M],
+    key: String,
+    title: String,
+    body: String,
+    accept: String,
+    cancel: String,
+    confirm: M,
+    close: M
+  ) -> Unit {
+    self.popup(mut cx, key, close, alpha(rgb(0x080c22), 0.42f32))
+    cx.scroll(
+      "card",
+      self.text().w(Length.Fraction(0.9f32)).max_width(380).pad(18).gap(12).radius(14)
+        .surface(self.panel).shadow(alpha(rgb(0x08091b), 0.22f32), 18, 7)
+    )
+    cx.label(title, self.text().size(self.size + 4))
+    cx.label(body, self.text().wrap().ink(self.dim))
+    cx.row("buttons", Style.new().height(36).gap(10))
+    cx.button("cancel", cancel, close, self.action(false).w(fill()))
+    cx.button("confirm", accept, confirm, self.action(true).w(fill()))
+    cx.end()
+    cx.end()
+    cx.end()
+  }
+  pub fn tooltip[M](self, cx: mut View[M], key: String, text: String, x: Int, y: Int) -> Unit {
+    cx.column(key, self.text().absolute(x, y).w(Length.Fit).surface(self.ink).padding(9, 6).radius(6))
+    cx.label(text, self.text().ink(self.panel).size(12))
+    cx.end()
+  }
+  pub fn toast[M](self, cx: mut View[M], key: String, text: String, close: M) -> Unit {
+    var s = self.text().height(42).radius(9).padding(12, 0).gap(8).align(Align.Center).surface(self.ink)
+    if self.motion {
+      s = s.exit_fade(160)
+    }
+    cx.row(key, s)
+    cx.label(text, self.text().ink(self.panel).w(fill()))
+    cx.button("close", "×", close, self.quiet().ink(self.panel).size(18).width(26).height(26))
+    cx.end()
+  }
+  pub fn indicator[M](self, cx: mut View[M], key: String, text: String, color: Color) -> Unit {
+    cx.row(key, self.text().gap(7).height(22).align(Align.Center))
+    cx.stack("dot", self.animate(Style.new().width(9).height(9).radius(5).surface(color)))
+    cx.end()
+    self.label(mut cx, text)
+    cx.end()
+  }
+  pub fn progress[M](self, cx: mut View[M], key: String, value: f32) -> Unit {
+    cx.stack(key, self.text().height(6).radius(3).surface(self.soft))
+    cx.stack(
+      "progress",
+      Style.new().w(Length.Fraction(unit(value))).height(6).radius(3).surface(self.accent)
+    )
+    cx.end()
+    cx.end()
+  }
+  pub fn graph[M](self, cx: mut View[M], key: String, samples: List[f32], height: Int) -> Unit {
+    cx.row(key, self.text().height(height).align(Align.End).gap(2).clip())
+    for i in 0..samples.len() {
+      let h = pixels(unit(samples[i]) * height.to_f64().to_f32())
+      var s = Style.new().w(fill()).height(h).radius(2).surface(self.accent)
+      if self.motion {
+        s = s.transition(Property.Height, Motion.out(160))
+      }
+      cx.stack("bar-{i}", s)
+      cx.end()
+    }
+    cx.end()
+  }
+  pub fn image[M](self, cx: mut View[M], key: String, texture: Int, style: Style) -> Unit {
+    cx.image(key, texture, style.radius(self.radius))
+  }
+  pub fn shader[M](self, cx: mut View[M], key: String, material: Int, params: List[f32], style: Style) -> Unit {
+    cx.material(key, material, params, style.accent(self.accent))
+  }
+}
+
+impl Kit {
+  /// A thin rail and outlined thumb. The stock slider owns all input and
+  /// keyboard semantics. Both layers reserve the same horizontal inset.
+  pub fn range[M](
+    self,
+    cx: mut View[M],
+    key: String,
+    name: String,
+    value: f32,
+    change: fn(f32) -> M,
+    width: Int,
+    height: Int
+  ) -> Unit {
+    let v = unit(value)
+    let d = height.min(14).min(width).max(2) / 2 * 2
+    let rail = (width - d).max(1)
+    let progress = pixels(v * rail.to_f64().to_f32())
+    let clear = alpha(self.ink, 0.0f32)
+    cx.stack(key, self.text().width(width).height(height))
+    cx.slider(
+      "value",
+      v,
+      change,
+      self.slider_style().fill().padding(d / 2, 0).ink(clear).accent(clear)
+        .focus_visible(Style.new().accent(self.accent).radius(4))
+    )
+    cx.name(name)
+    cx.stack(
+      "rail",
+      Style.new().absolute(d / 2, (height - 4) / 2).width(rail).height(4).surface(self.rule).radius(2)
+    )
+    cx.stack("active", Style.new().width(progress).height(4).surface(self.accent).radius(2))
+    cx.end()
+    cx.end()
+    cx.stack(
+      "thumb",
+      Style.new().absolute(progress, (height - d) / 2).width(d).height(d).radius(d / 2)
+        .surface(self.panel).border(self.accent, 2).shadow(alpha(rgb(0x15182b), 0.13f32), 2, 1)
+    )
+    cx.end()
+    cx.end()
+  }
+}

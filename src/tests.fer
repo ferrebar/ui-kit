@@ -1,0 +1,234 @@
+use draw.{Color, Rect}
+use ui.scene.{Font, Scene, Span, Kind}
+use ui.style.Style
+use ui.view.{Surface, View, Event}
+use ui.edit.Key
+use ui.Pointer
+use ui.motion.FrameDemand
+use pkg.{Kit, Item, Branch, rgb}
+use pkg.icons.{Icon, icon}
+
+struct Metrics {
+}
+impl Font for Metrics {
+  fn width(self, text: String, size: Int) -> Int {
+    return text.len() * size / 2
+  }
+  fn height(self, text: String, size: Int) -> Int {
+    return size
+  }
+  fn baseline(self, text: String, size: Int) -> Int {
+    return size * 3 / 4
+  }
+  fn hit(self, text: String, size: Int, x: Int) -> Int {
+    return (2 * x / size).clamp(0, text.len())
+  }
+  fn caret(self, text: String, size: Int, at: Int) -> Int {
+    return at * size / 2
+  }
+  fn selection(self, text: String, size: Int, start: Int, end: Int) -> List[Span] {
+    return [Span { x: start * size / 2, width: (end - start) * size / 2 }]
+  }
+  fn text(self, scene: mut Scene, text: String, x: Int, baseline: Int, size: Int, color: Color) -> Unit {
+    if !text.is_empty() {
+      scene.glyph(
+        1,
+        Rect.new(f(x), f(baseline - size * 3 / 4), f(self.width(text, size)), f(size)),
+        Rect.full_uv(),
+        color
+      )
+    }
+  }
+}
+fn f(i: Int) -> f32 {
+  return i.to_f64().to_f32()
+}
+fn bounds() -> Rect {
+  return Rect.new(f(0), f(0), f(420), f(640))
+}
+#[derive(Eq)]
+type Msg = | Pick(id: Int) | Checked | Notify | Open | Close | Edit(text: String) | Adjust(value: f32)
+fn edit(text: String) -> Msg {
+  return Edit(text)
+}
+fn adjust(v: f32) -> Msg {
+  return Adjust(v)
+}
+fn items() -> List[Item[Msg]] {
+  return [
+    Item[Msg].new("one", "Music", Msg.Pick(1)),
+    Item[Msg].new("two", "Audio", Msg.Pick(2)),
+    Item[Msg].new("three", "Read only", Msg.Pick(3)).inactive(),
+  ]
+}
+fn layout(ui: mut Surface[Msg], view: View[Msg]) -> Unit {
+  ui.build(view)
+  ui.layout(bounds(), 1.0f32, 0.0, Metrics {})
+}
+fn click(ui: mut Surface[Msg], x: Int, y: Int) -> List[Msg] {
+  let _ = ui.dispatch(Event.Pointer(Pointer.Down, f(x), f(y)))
+  return ui.dispatch(Event.Pointer(Pointer.Up, f(x), f(y))).messages
+}
+fn controls(value: Bool, theme: Kit) -> View[Msg] {
+  var view: View[Msg] = View.new()
+  theme.toggle(mut view, "notifications", "Notifications", value, Msg.Notify)
+  theme.checkbox(mut view, "sound", "Sound", value, Msg.Checked)
+  theme.input(mut view, "title", "Title", "A", 5, edit)
+  theme.slider(mut view, "level", "Level", 0.0f32, adjust)
+  theme.range(mut view, "fine", "Fine", 0.0f32, adjust, 200, 22)
+  theme.primary(mut view, "apply", "Apply", Msg.Close)
+  return view
+}
+
+#[test("switch and checkbox are clickable across their row and keyboard accessible")]
+fn fields() -> Unit {
+  var ui: Surface[Msg] = Surface.new()
+  layout(mut ui, controls(false, Kit.light()))
+  expect.equal(ui.diagnostics().is_empty(), true)
+  expect.equal(click(mut ui, 400, 12), [Msg.Notify])
+  expect.equal(click(mut ui, 90, 39), [Msg.Checked])
+  expect.equal(ui.dispatch(Event.Press(Key.Activate)).messages, [Msg.Checked])
+  expect.equal(ui.focus("/title"), true)
+  expect.equal(ui.dispatch(Event.Text("б")).messages, [Msg.Edit("Aб")])
+  expect.equal(ui.set_slider("/level", 0.8f32).messages, [Msg.Adjust(0.8f32)])
+  expect.equal(ui.set_slider("/fine/value", 0.7f32).messages, [Msg.Adjust(0.7f32)])
+  expect.equal(ui.activate("/apply").messages, [Msg.Close])
+}
+
+#[test("switch animates thumb, explicit motion opt-out snaps and theme color is linear")]
+fn animated() -> Unit {
+  var ui: Surface[Msg] = Surface.new()
+  let thumb = "/notifications/caption/rail/thumb"
+  layout(mut ui, controls(false, Kit.light()))
+  expect.equal(ui.diagnostics().is_empty(), true)
+  let start = ui.inspect(thumb).expect_some("thumb").bounds.x
+  layout(mut ui, controls(true, Kit.light()))
+  expect.equal(ui.demand(), FrameDemand.NextFrame)
+  ui.layout(bounds(), 1.0f32, 85.0, Metrics {})
+  let x = ui.inspect(thumb).expect_some("moving").bounds.x
+  expect.equal(x>start && x<start + 13.0f32, true)
+  ui.layout(bounds(), 1.0f32, 170.0, Metrics {})
+  expect.equal(ui.inspect(thumb).expect_some("final").bounds.x, start + 13.0f32)
+  var theme = Kit.night()
+  theme.motion = false
+  layout(mut ui, controls(false, theme))
+  expect.equal(ui.demand(), FrameDemand.Idle)
+  expect.equal(ui.inspect(thumb).expect_some("snap").bounds.x, start)
+  expect.equal(rgb(0x808080).r>0.21f32 && rgb(0x808080).r<0.22f32, true)
+}
+
+#[test("tabs, sidebar and searchable combo preserve item messages and disabled options")]
+fn list_controls() -> Unit {
+  var ui: Surface[Msg] = Surface.new()
+  var cx: View[Msg] = View.new()
+  let t = Kit.light()
+  t.tabs(mut cx, "tabs", items(), "two")
+  t.sidebar(mut cx, "sidebar", items(), "two")
+  t.combo(mut cx, "combo", items(), "UD", edit)
+  layout(mut ui, cx)
+  expect.equal(ui.activate("/tabs/two").messages, [Msg.Pick(2)])
+  expect.equal(ui.activate("/tabs/three").consumed, false)
+  expect.equal(ui.activate("/sidebar/one/row").messages, [Msg.Pick(1)])
+  expect.equal(ui.activate("/sidebar/three/row").consumed, false)
+  expect.equal(ui.generation("/combo/choices/one"), 0)
+  expect.equal(ui.activate("/combo/choices/two/row").messages, [Msg.Pick(2)])
+}
+
+#[test("preorder tree hides only descendants of collapsed branches")]
+fn tree() -> Unit {
+  var ui: Surface[Msg] = Surface.new()
+  let options = items()
+  for expanded in [true, false] {
+    var cx: View[Msg] = View.new()
+    let branches = [
+      Branch { item: options[0], depth: 0, expanded: expanded },
+      Branch { item: options[1], depth: 1, expanded: false },
+      Branch { item: options[2], depth: 0, expanded: false },
+    ]
+    Kit.light().tree(mut cx, "files", branches, "one")
+    layout(mut ui, cx)
+    expect.equal(ui.generation("/files/two")>0, expanded)
+    expect.equal(ui.generation("/files/three")>0, true)
+    expect.equal(ui.focus("/files/two/row"), expanded)
+  }
+}
+
+#[test("select, context menu and dialog trap input, restore focus and dismiss on escape")]
+fn overlays() -> Unit {
+  var ui: Surface[Msg] = Surface.new()
+  let t = Kit.light()
+  var closed: View[Msg] = View.new()
+  t.select(mut closed, "mode", items(), "one", false, Msg.Open, 20, 52, 190)
+  layout(mut ui, closed)
+  expect.equal(click(mut ui, 40, 20), [Msg.Open])
+  var opened: View[Msg] = View.new()
+  t.select(mut opened, "mode", items(), "one", true, Msg.Open, 20, 52, 190)
+  layout(mut ui, opened)
+  expect.equal(ui.activate("/mode").consumed, false)
+  expect.equal(click(mut ui, 45, 102), [Msg.Pick(2)])
+  expect.equal(ui.dispatch(Event.Escape).messages, [Msg.Open])
+  layout(mut ui, closed)
+  expect.equal(ui.focused(), "/mode")
+  var popup = closed
+  t.context_menu(mut popup, "context", items(), 415, 639, 420, 640, Msg.Close)
+  layout(mut ui, popup)
+  let rect = ui.inspect("/context/menu").expect_some("menu").bounds
+  expect.equal(rect.x + rect.w<=420.0f32 && rect.y + rect.h<=640.0f32, true)
+  expect.equal(ui.dispatch(Event.Pointer(Pointer.Down, 10.0f32, 10.0f32)).messages, [Msg.Close])
+  let _ = ui.dispatch(Event.Pointer(Pointer.Up, 10.0f32, 10.0f32))
+  var dialog = closed
+  t.dialog(mut dialog, "dialog", "Save?", "Unsaved changes", "Yes", "No", Msg.Notify, Msg.Close)
+  layout(mut ui, dialog)
+  expect.equal(ui.activate("/dialog/card/buttons/confirm").messages, [Msg.Notify])
+  expect.equal(ui.dispatch(Event.Escape).messages, [Msg.Close])
+}
+
+#[test("graph, indicator, image, icons, shaders and notifications paint as ordered primitives")]
+fn visuals() -> Unit {
+  let t = Kit.night()
+  var ui: Surface[Msg] = Surface.new()
+  var cx: View[Msg] = View.new()
+  t.indicator(mut cx, "connection", "Ready", t.accent)
+  t.progress(mut cx, "progress", 0.5f32)
+  t.graph(mut cx, "bars", [-0.1f32, 0.5f32, 1.2f32], 40)
+  t.image(mut cx, "art", 2, Style.new().height(120))
+  t.shader(mut cx, "effect", 3, [0.75f32], Style.new().height(42))
+  icon(mut cx, "game", Icon.Game, 24, t.accent)
+  t.toast(mut cx, "note", "Saved", Msg.Close)
+  t.tooltip(mut cx, "hint", "Shortcut", 30, 14)
+  layout(mut ui, cx)
+  expect.equal(ui.inspect("/progress/progress").expect_some("progress").bounds.w, 210.0f32)
+  expect.equal(ui.inspect("/bars/bar-0").expect_some("zero").bounds.h, 0.0f32)
+  expect.equal(ui.inspect("/bars/bar-1").expect_some("half").bounds.h, 20.0f32)
+  expect.equal(ui.inspect("/bars/bar-2").expect_some("clamped").bounds.h, 40.0f32)
+  expect.equal(ui.activate("/note/close").messages, [Msg.Close])
+  let scene = ui.snapshot(420, 640, Metrics {})
+  expect.equal(scene.balanced(), true)
+  var found: List[Int] = []
+  for item in scene.items {
+    if item.kind==Kind.Image {
+      found.push(item.texture)
+    }
+    if item.kind==Kind.Material {
+      found.push(item.material)
+    }
+    if item.kind==Kind.Glyph && item.texture==4 {
+      found.push(4)
+    }
+  }
+  expect.equal(found, [2, 3, 4])
+}
+
+#[test("oversized context menus scroll within the supplied logical viewport")]
+fn small_menu() -> Unit {
+  var ui: Surface[Msg] = Surface.new()
+  var cx: View[Msg] = View.new()
+  Kit.light().context_menu(mut cx, "menu", items(), 210, 60, 220, 60, Msg.Close)
+  layout(mut ui, cx)
+  let r = ui.inspect("/menu/menu").expect_some("bounded menu").bounds
+  expect.equal(r.y, 0.0f32)
+  expect.equal(r.h, 60.0f32)
+  expect.equal(ui.dispatch(Event.Wheel(70.0f32, 20.0f32, 32.0f32)).consumed, true)
+  ui.layout(bounds(), 1.0f32, 10.0, Metrics {})
+  expect.equal(click(mut ui, 70, 21), [Msg.Pick(2)])
+}
