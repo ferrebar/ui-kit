@@ -1,8 +1,10 @@
 # Ferrebar UI Kit
 
+[ferrebar/ui-kit](https://pkg.ferron-lang.dev/@ferrebar/ui-kit) · `anvil add ferrebar/ui-kit`
+
 Build a themed interface on a typed `ui.view.View[M]`. The application owns
 the model, processes messages and decides when to rebuild. This package
-depends on the sibling `../draw` and `../ui` packages. It has no window,
+depends on the `draw` and `ui` packages. It has no window,
 renderer or font dependency.
 
 ## A controlled form
@@ -105,5 +107,5 @@ through empty window space. Set `frame.custom` to draw your own header
 inside the open stack. For a tab strip, pass a list of `Tab.new(title,
 symbol, minimum_width, selected)`, a logical `tab_width` and tool icons.
 `Chrome` does not handle the pointer. Studio demonstrates how to bind
-[header gestures](../studio/src/model.fer) and
-[render the same geometry](../studio/src/chrome.fer) using ui_dock.
+[header gestures](https://github.com/ferrebar/studio/blob/main/src/model.fer) and
+[render the same geometry](https://github.com/ferrebar/studio/blob/main/src/chrome.fer) using ui_dock.

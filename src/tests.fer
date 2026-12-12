@@ -284,7 +284,7 @@ fn tooltip_size() -> Unit {
     var ui: Surface[Msg] = Surface.new()
     var cx = ui.view()
     cx.stack("desk", Style.new().fill())
-    Kit.light().tooltip(mut cx, "tip", "Код · ПКМ для меню", 50, 60)
+    Kit.light().tooltip(mut cx, "tip", "Code · Right-click for menu", 50, 60)
     cx.end()
     ui.build(cx)
     ui.layout(Rect.new(0.0f32, 0.0f32, 900.0f32 * dpi, 960.0f32 * dpi), dpi, 0.0, Metrics {})
